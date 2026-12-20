@@ -446,6 +446,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         if let metalLayer = mtkView.layer as? CAMetalLayer {
             metalLayer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         }
+        mtkView.layer?.isOpaque = !hasTranslucentBackground
         return mtkView
     }
 
@@ -691,6 +692,8 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
             settingBg = true
             _nativeBg = newValue
             terminal.backgroundColor = nativeBackgroundColor.getTerminalColor ()
+            layer?.backgroundColor = nativeBackgroundColor.cgColor
+            metalView?.layer?.isOpaque = !hasTranslucentBackground
             settingBg = false
         }
     }

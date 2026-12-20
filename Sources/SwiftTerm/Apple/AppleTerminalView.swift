@@ -324,6 +324,14 @@ extension TerminalView {
         return GlyphSlotFit(dx: dx, dy: dy, scale: scale)
     }
 
+    /// True when `nativeBackgroundColor` is not fully opaque. In that mode the
+    /// cleared background (Metal clear color / layer background) is the only
+    /// place the default background is painted: cells using the default
+    /// background are left unpainted, so translucency does not stack per cell.
+    var hasTranslucentBackground: Bool {
+        nativeBackgroundColor.cgColor.alpha < 0.999
+    }
+
     func mapColor (color: Attribute.Color, isFg: Bool, isBold: Bool, useBrightColors: Bool = true) -> TTColor
     {
         switch color {
@@ -337,7 +345,9 @@ extension TerminalView {
             if isFg {
                 return nativeForegroundColor.inverseColor()
             } else {
-                return nativeBackgroundColor.inverseColor()
+                // Reverse-video bars (status lines, list cursors) must stay
+                // opaque even when the default background is translucent
+                return nativeBackgroundColor.inverseColor().withAlphaComponent(1)
             }
         case .ansi256(let ansi):
             var midx: Int
@@ -563,9 +573,11 @@ extension TerminalView {
         }
         var nsattr: [NSAttributedString.Key:Any] = [
             .font: tf,
-            .foregroundColor: fgColor,
-            .backgroundColor: bgColor
+            .foregroundColor: fgColor
         ]
+        if !(bg == .defaultColor && hasTranslucentBackground) {
+            nsattr[.backgroundColor] = bgColor
+        }
         if flags.contains (.underline) {
             let underlineColor = attribute.underlineColor.map {
                 mapColor(color: $0, isFg: true, isBold: isBold, useBrightColors: useBrightColors)
@@ -1661,7 +1673,7 @@ extension TerminalView {
 #if os(macOS)
         // Fills gaps at the end with the default terminal background
         let box = CGRect (x: 0, y: 0, width: bounds.width, height: bounds.height.truncatingRemainder(dividingBy: cellHeight))
-        if dirtyRect.intersects(box) {
+        if dirtyRect.intersects(box) && !hasTranslucentBackground {
             nativeBackgroundColor.setFill()
             context.fill ([box])
         }
