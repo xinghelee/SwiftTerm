@@ -251,7 +251,7 @@ extension TerminalView {
         let lineAscent = CTFontGetAscent (fontSet.normal)
         let lineDescent = CTFontGetDescent (fontSet.normal)
         let lineLeading = CTFontGetLeading (fontSet.normal)
-        let cellHeight = ceil((lineAscent + lineDescent + lineLeading) * _lineSpacing)
+        let cellHeight = (lineAscent + lineDescent + lineLeading) * _lineSpacing
         #if os(macOS)
         // The following is a more robust way of getting the largest ascii character width, but comes with a performance hit.
         // See: https://github.com/migueldeicaza/SwiftTerm/issues/286
@@ -270,10 +270,14 @@ extension TerminalView {
         let fontAttributes = [NSAttributedString.Key.font: fontSet.normal]
         let cellWidth = "W".size(withAttributes: fontAttributes).width
         #endif
-        // Snap to pixel grid to avoid sub-pixel seams between adjacent cells
+        // Snap to the pixel grid (once, at device pixels) to avoid sub-pixel
+        // seams between adjacent cells. Round rather than ceil: ceiling a
+        // 19.2px JetBrains Mono cell to 20px spreads text ~4% wider and opens
+        // visible gaps between CJK characters; Ghostty rounds as well. Height
+        // used to be ceiled to whole points first, inflating it twice.
         let scale = backingScaleFactor()
-        let snappedWidth = ceil(cellWidth * scale) / scale
-        let snappedHeight = ceil(cellHeight * scale) / scale
+        let snappedWidth = round(cellWidth * scale) / scale
+        let snappedHeight = round(cellHeight * scale) / scale
         return CellDimension(width: max(1, snappedWidth), height: max(min(snappedHeight, 8192), 1))
     }
 
