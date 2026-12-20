@@ -77,6 +77,12 @@ fragment float4 terminal_text_fragment_gray(GlyphOut in [[stage_in]],
                                             texture2d<float> atlas [[texture(0)]],
                                             sampler samp [[sampler(0)]]) {
     float coverage = atlas.sample(samp, in.texCoord).r;
+    // Glyphs are rasterized white-on-transparent, which suits light text on a
+    // dark background; dark text on a light background then looks thin and
+    // washed out (native AppKit text gets dilated in that case). Boost the
+    // coverage of dark text, smoothly fading to no change for light text.
+    float luma = dot(in.color.rgb, float3(0.2126, 0.7152, 0.0722));
+    coverage = pow(coverage, mix(0.68, 1.0, luma));
     return float4(in.color.rgb * coverage, in.color.a * coverage);
 }
 

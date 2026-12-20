@@ -112,6 +112,22 @@ extension TerminalView {
     typealias CellDimension = CGSize
 
 #if os(macOS)
+    /// When true, wide (double-width) glyphs from non-color fonts — CJK text
+    /// in particular — are enlarged to fill most of their two-cell slot instead
+    /// of being centered at their natural size. With common monospace fonts
+    /// (0.6em cells) a CJK glyph only covers ~80% of its slot, which leaves
+    /// visible gaps between characters; dedicated CJK monospace fonts are
+    /// designed at exactly two cells wide, and this approximates that.
+    /// Defaults to `false`.
+    public var fillWideGlyphs: Bool {
+        get { _fillWideGlyphs }
+        set {
+            guard newValue != _fillWideGlyphs else { return }
+            _fillWideGlyphs = newValue
+            colorsChanged()
+        }
+    }
+
     /// Controls whether font smoothing (sub-pixel rendering) is enabled during glyph drawing.
     /// Set to `false` to get thinner strokes on Retina displays, matching iTerm2's "Thin strokes" setting.
     /// Defaults to `true` (standard macOS font smoothing).
@@ -282,6 +298,14 @@ extension TerminalView {
     /// ordinary single-cell glyphs, so Latin text in a monospace font is rendered
     /// exactly as before and the hot path stays untouched. Shared by the
     /// CoreGraphics and Metal glyph renderers so they stay pixel-consistent.
+    private var wideGlyphFillEnabled: Bool {
+#if os(macOS)
+        return fillWideGlyphs
+#else
+        return false
+#endif
+    }
+
     func glyphSlotFit (font: CTFont, glyph: CGGlyph, columnWidth: Int) -> GlyphSlotFit
     {
         // Only wide cells need adjusting: a single-width glyph in a monospace
@@ -301,10 +325,19 @@ extension TerminalView {
         CTFontGetBoundingRectsForGlyphs(font, .horizontal, &g, &ink, 1)
 
         // Scale down only when the ink would spill outside its slot (rare; this
-        // protects oversized substitute glyphs). Never enlarge.
+        // protects oversized substitute glyphs). Only enlarge when opted in via
+        // `fillWideGlyphs`, and never color (emoji) glyphs.
         var scale: CGFloat = 1
         if ink.width > slotWidth || ink.height > cellHeight, ink.width > 0, ink.height > 0 {
             scale = max(0.1, min(min(slotWidth / ink.width, cellHeight / ink.height), 1))
+        } else if wideGlyphFillEnabled, ink.height > 0,
+                  !CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs) {
+            let widthFill = (slotWidth * 0.96) / advance.width
+            let heightLimit = (cellHeight * 0.98) / ink.height
+            let enlarge = min(widthFill, heightLimit, 1.25)
+            if enlarge > 1.01 {
+                scale = enlarge
+            }
         }
 
         // Center the (scaled) advance box horizontally in the slot. Centering by
@@ -315,7 +348,12 @@ extension TerminalView {
         // Preserve the natural Latin baseline unless the glyph was scaled, in
         // which case center its ink vertically so it doesn't sit too low/high.
         var dy: CGFloat = 0
-        if scale < 1, ink.height > 0 {
+        if scale > 1 {
+            // Enlarged: grow around the font's own em-box center rather than the
+            // ink center, so punctuation such as `,` and `。` keeps its low position
+            let emCenter = (CTFontGetAscent(font) - CTFontGetDescent(font)) / 2
+            dy = emCenter * (1 - scale)
+        } else if scale < 1, ink.height > 0 {
             let baselineFromBottom = ceil(CTFontGetDescent(fontSet.normal) + CTFontGetLeading(fontSet.normal))
             let inkCenterFromBaseline = (ink.origin.y + ink.height / 2) * scale
             dy = (cellHeight / 2 - baselineFromBottom) - inkCenterFromBaseline
