@@ -1173,6 +1173,14 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
                     let scaledFont = scaledFontFor(font: glyphRun.font, scale: scale)
                     for i in 0..<glyphRun.glyphs.count {
                         let glyph = glyphRun.glyphs[i]
+                        guard let entry = glyphEntry(for: scaledFont, glyph: glyph) else {
+                            continue
+                        }
+                        if entry.size.width <= 0 || entry.size.height <= 0 {
+                            continue
+                        }
+                        let ctPos = glyphRun.positions[i]
+                        let glyphColumn = startColumn + ((drawnGlyphsInRun + i) * shaped.segment.columnWidth)
                         // Center full-width (CJK) and substituted glyphs within
                         // their multi-cell slot instead of pinning them to the
                         // cell's left edge, mirroring the CoreGraphics path. The
@@ -1183,27 +1191,15 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
                                                         glyph: glyph,
                                                         columnWidth: shaped.segment.columnWidth)
                             : GlyphSlotFit.identity
-                        // Enlarged glyphs are rasterized at the enlarged size so
-                        // they stay crisp; shrunk ones are scaled at the quad
-                        let rasterFont = fit.scale > 1 ? scaledFontFor(font: glyphRun.font, scale: scale * fit.scale) : scaledFont
-                        let quadScale = fit.scale > 1 ? 1 : fit.scale
-                        guard let entry = glyphEntry(for: rasterFont, glyph: glyph) else {
-                            continue
-                        }
-                        if entry.size.width <= 0 || entry.size.height <= 0 {
-                            continue
-                        }
-                        let ctPos = glyphRun.positions[i]
-                        let glyphColumn = startColumn + ((drawnGlyphsInRun + i) * shaped.segment.columnWidth)
                         let basePos = CGPoint(x: lineOrigin.x + (cellWidth * CGFloat(glyphColumn)) + fit.dx,
                                               y: lineOrigin.y + yOffset + ctPos.y + fit.dy)
-                        let pxX = basePos.x * scale + entry.bearing.x * quadScale
-                        let pxY = basePos.y * scale + entry.bearing.y * quadScale
+                        let pxX = basePos.x * scale + entry.bearing.x * fit.scale
+                        let pxY = basePos.y * scale + entry.bearing.y * fit.scale
 
                         let x0 = pxX
                         let y0 = pxY
-                        let x1 = pxX + entry.size.width * quadScale
-                        let y1 = pxY + entry.size.height * quadScale
+                        let x1 = pxX + entry.size.width * fit.scale
+                        let y1 = pxY + entry.size.height * fit.scale
                         let (tx0, ty0, tx1, ty1) = transformRect(x0: x0, y0: y0, x1: x1, y1: y1)
 
                         let atlasSize = entry.atlasKind == .color ? colorAtlas.size : grayscaleAtlas.size
@@ -2209,26 +2205,24 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
 
             for i in 0..<runGlyphsCount {
                 let glyph = runGlyphs[i]
-                // Center the glyph under the cursor the same way as normal text so
-                // a full-width (CJK) character doesn't shift when the caret lands on it.
-                let fit = terminalView.glyphSlotFit(font: ctFont, glyph: glyph, columnWidth: max(1, Int(charData.width)))
-                let rasterFont = fit.scale > 1 ? scaledFontFor(font: ctFont, scale: scale * fit.scale) : scaledFont
-                let quadScale = fit.scale > 1 ? 1 : fit.scale
-                guard let entry = glyphEntry(for: rasterFont, glyph: glyph) else {
+                guard let entry = glyphEntry(for: scaledFont, glyph: glyph) else {
                     continue
                 }
                 if entry.size.width <= 0 || entry.size.height <= 0 {
                     continue
                 }
                 let ctPos = coreTextPositions[i]
+                // Center the glyph under the cursor the same way as normal text so
+                // a full-width (CJK) character doesn't shift when the caret lands on it.
+                let fit = terminalView.glyphSlotFit(font: ctFont, glyph: glyph, columnWidth: max(1, Int(charData.width)))
                 let basePos = CGPoint(x: lineOrigin.x + cellWidth * doublePosition * CGFloat(buffer.x) + fit.dx * doublePosition,
                                       y: lineOrigin.y + yOffset + ctPos.y + fit.dy)
-                let pxX = basePos.x * scale + entry.bearing.x * quadScale
-                let pxY = basePos.y * scale + entry.bearing.y * quadScale
+                let pxX = basePos.x * scale + entry.bearing.x * fit.scale
+                let pxY = basePos.y * scale + entry.bearing.y * fit.scale
                 let x0 = Float(pxX)
                 let y0 = Float(pxY)
-                let x1 = x0 + Float(entry.size.width * quadScale)
-                let y1 = y0 + Float(entry.size.height * quadScale)
+                let x1 = x0 + Float(entry.size.width * fit.scale)
+                let y1 = y0 + Float(entry.size.height * fit.scale)
 
                 let atlasSize = entry.atlasKind == .color ? colorAtlas.size : grayscaleAtlas.size
                 let u0 = Float(entry.region.x) / Float(atlasSize)
